@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InkForge Studio — Hand-Art Comic Story Maker</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Comic & Editorial Fonts: Bangers, Patrick Hand, Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@400;500;600;700&family=Patrick+Hand&display=swap" rel="stylesheet" />
+  <!-- Pyodide Python Runtime for Procedural Comic Story & Dialogue Synthesis -->
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+
+  <style>
+    :root {
+      --desk-bg: #161822;
+      --board-paper: #fdfbf7;
+      --ink-black: #11131a;
+      --comic-yellow: #facc15;
+      --comic-red: #ef4444;
+      --comic-blue: #2563eb;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--desk-bg);
+      color: #f1f5f9;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    .font-comic-title {
+      font-family: 'Bangers', cursive;
+      letter-spacing: 0.06em;
+    }
+
+    .font-comic-hand {
+      font-family: 'Patrick Hand', cursive;
+    }
+
+    /* Classic Halftone Comic Dot Pattern */
+    .halftone-bg {
+      background-image: radial-gradient(rgba(17, 19, 26, 0.14) 1.25px, transparent 1.25px);
+      background-size: 10px 10px;
+    }
+
+    .halftone-dark {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1.2px, transparent 1.2px);
+      background-size: 14px 14px;
+    }
+
+    /* Comic Panel Styling */
+    .comic-panel {
+      position: relative;
+      background-color: #ffffff;
+      border: 4px solid #11131a;
+      box-shadow: 6px 6px 0px #11131a;
+      overflow: hidden;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .comic-panel.active-panel {
+      outline: 3px solid #facc15;
+      outline-offset: 3px;
+    }
+
+    /* Animated Hand Holding Fountain Ink Pen */
+    #artistHandRig {
+      position: fixed;
+      pointer-events: none;
+      z-index: 60;
+      width: 190px;
+      height: 190px;
+      transform-origin: 18px 168px; /* Nib tip coordinate */
+      transition: opacity 0.25s ease;
+      filter: drop-shadow(0 12px 16px rgba(0, 0, 0, 0.45));
+    }
+
+    @keyframes nibScribble {
+      0% { transform: translate(0px, 0px) rotate(0deg); }
+      25% { transform: translate(4px, -3px) rotate(-3deg); }
+      50% { transform: translate(-3px, 2px) rotate(2deg); }
+      75% { transform: translate(5px, 1px) rotate(-2deg); }
+      100% { transform: translate(0px, 0px) rotate(0deg); }
+    }
+
+    .hand-inking #artistHandSvg {
+      animation: nibScribble 0.28s infinite ease-in-out;
+    }
+
+    /* Ink Sparkle Burst at Pen Nib */
+    @keyframes inkPulse {
+      0%, 100% { transform: scale(0.7); opacity: 0.35; }
+      50% { transform: scale(1.35); opacity: 0.95; }
+    }
+    .nib-spark {
+      animation: inkPulse 0.45s infinite ease-in-out;
+    }
+
+    /* Comic Speech & Thought Bubbles */
+    .speech-bubble {
+      position: relative;
+      background: #ffffff;
+      color: #11131a;
+      border: 3px solid #11131a;
+      border-radius: 22px;
+      padding: 8px 13px;
+      font-family: 'Patrick Hand', cursive;
+      font-size: 16px;
+      line-height: 1.22;
+      font-weight: 700;
+      box-shadow: 3px 3px 0px #11131a;
+      cursor: grab;
+      user-select: none;
+      max-width: 82%;
+      z-index: 15;
+    }
+
+    .speech-bubble:active {
+      cursor: grabbing;
+    }
+
+    .speech-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -13px;
+      left: 24px;
+      border-width: 13px 10px 0;
+      border-style: solid;
+      border-color: #11131a transparent transparent;
+    }
+
+    .speech-bubble::before {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      left: 26px;
+      border-width: 10px 8px 0;
+      border-style: solid;
+      border-color: #ffffff transparent transparent;
+      z-index: 1;
+    }
+
+    .thought-bubble {
+      border-radius: 999px;
+      border-style: dashed;
+    }
+    .thought-bubble::after,
+    .thought-bubble::before {
+      display: none;
+    }
+
+    .shout-bubble {
+      background: #fef08a;
+      border-radius: 6px;
+      transform: rotate(-1.5deg);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .caption-box {
+      background: #facc15;
+      color: #11131a;
+      border: 3px solid #11131a;
+      padding: 5px 10px;
+      font-family: 'Patrick Hand', cursive;
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      box-shadow: 3px 3px 0px #11131a;
+      z-index: 14;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #11131a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col halftone-dark">
+
+  <!-- ANIMATED ARTIST HAND WITH INKING PEN OVERLAY -->
+  <div id="artistHandRig" style="left: -300px; top: -300px; opacity: 0;">
+    <svg id="artistHandSvg" viewBox="0 0 220 220" width="190" height="190" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- Ink drop glow right at nib tip (18, 168) -->
+      <circle class="nib-spark" cx="18" cy="168" r="7" fill="#38bdf8" fill-opacity="0.45" />
+      <circle cx="18" cy="168" r="3" fill="#11131a" />
+
+      <!-- Fountain Pen Nib & Gold Collar -->
+      <path d="M18 168 L34 142 L48 156 L18 168 Z" fill="#fbbf24" stroke="#11131a" stroke-width="3" stroke-linejoin="round" />
+      <line x1="18" y1="168" x2="36" y2="150" stroke="#11131a" stroke-width="2" />
+      <circle cx="37" cy="149" r="2.2" fill="#11131a" />
+
+      <!-- Pen Barrel (Cobalt & Brass) -->
+      <path d="M35 141 L142 34 C148 28 158 28 164 34 L170 40 C176 46 176 56 170 62 L63 169 L35 141 Z" fill="#2563eb" stroke="#11131a" stroke-width="3.5" stroke-linejoin="round" />
+      <path d="M43 133 L57 147 L49 155 L35 141 Z" fill="#facc15" stroke="#11131a" stroke-width="2.5" />
+      <path d="M126 50 L154 78" stroke="#93c5fd" stroke-width="3" stroke-linecap="round" />
+
+      <!-- Artist Hand (Stylized Comic Line-Art Shading) -->
+      <!-- Wrist & Cuff -->
+      <path d="M135 112 L195 145 L182 198 L108 175 Z" fill="#f8fafc" stroke="#11131a" stroke-width="3.5" stroke-linejoin="round" />
+      <path d="M148 119 L136 183" stroke="#cbd5e1" stroke-width="4" />
+
+      <!-- Palm & Back of Hand -->
+      <path d="M78 112 C88 92 115 86 142 104 L132 174 C104 176 78 166 68 148 C62 136 68 122 78 112 Z" fill="#fed7aa" stroke="#11131a" stroke-width="3.5" stroke-linejoin="round" />
+
+      <!-- Index Finger Resting Along Pen -->
+      <path d="M58 118 C66 105 92 96 114 104 C122 107 120 119 109 121 C91 123 74 130 62 135 C54 138 52 126 58 118 Z" fill="#fdba74" stroke="#11131a" stroke-width="3.2" stroke-linejoin="round" />
+
+      <!-- Thumb Gripping Pen Side -->
+      <path d="M54 142 C66 135 86 136 98 145 C106 151 99 162 88 160 C74 158 61 157 52 152 C46 149 48 145 54 142 Z" fill="#fed7aa" stroke="#11131a" stroke-width="3.2" stroke-linejoin="round" />
+
+      <!-- Curled Middle & Ring Fingers -->
+      <path d="M74 159 C86 157 102 160 108 168 C112 174 103 181 92 179 C81 177 72 173 69 166 C67 162 70 160 74 159 Z" fill="#fdba74" stroke="#11131a" stroke-width="3" />
+    </svg>
+  </div>
+
+  <!-- TOP COMIC STUDIO HEADER -->
+  <header class="w-full bg-[#11131a] border-b-4 border-black px-4 py-3 flex flex-wrap items-center justify-between gap-3 z-30 shadow-xl">
+    <div class="flex items-center gap-3">
+      <div class="w-11 h-11 rounded-xl bg-yellow-400 border-3 border-black flex items-center justify-center shadow-[3px_3px_0px_#000] rotate-[-3deg]">
+        <svg class="w-6 h-6 text-black" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-comic-title text-2xl sm:text-3xl text-yellow-400 tracking-wider leading-none">INKFORGE COMIC STUDIO</h1>
+          <span class="text-[11px] font-bold uppercase px-2 py-0.5 rounded-md bg-rose-600 text-white border border-black">Issue #01</span>
+        </div>
+        <p class="text-xs text-slate-400">Live Hand-Inking Animator • Python Story Engine • Interactive Panel Canvas</p>
+      </div>
+    </div>
+
+    <!-- Status + Export Actions -->
+    <div class="flex items-center flex-wrap gap-2">
+      <div id="pyStatusPill" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs">
+        <span id="pyDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="pyText" class="text-slate-300 font-medium">Loading Python Storyteller...</span>
+      </div>
+
+      <button
+        id="replayHandBtn"
+        type="button"
+        class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs sm:text-sm border-2 border-black shadow-[3px_3px_0px_#000] active:translate-y-0.5 transition flex items-center gap-1.5"
+      >
+        <span>✒️ Watch Hand Ink Page</span>
+      </button>
+
+      <button
+        id="exportPngBtn"
+        type="button"
+        class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs sm:text-sm border-2 border-black shadow-[3px_3px_0px_#000] active:translate-y-0.5 transition flex items-center gap-1.5"
+      >
+        <span>🖼️ Export Comic PNG</span>
+      </button>
+
+      <button
+        id="exportHtmlBtn"
+        type="button"
+        class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs sm:text-sm border-2 border-black shadow-[3px_3px_0px_#000] active:translate-y-0.5 transition flex items-center gap-1.5"
+      >
+        <span>📄 Download Comic HTML</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Non-Blocking Notification Banner -->
+  <div id="toastBox" class="hidden fixed bottom-5 right-5 z-50 rounded-xl bg-yellow-400 text-black border-3 border-black shadow-[4px_4px_0px_#000] px-4 py-2.5 font-bold text-xs sm:text-sm flex items-center gap-3">
+    <span id="toastMsg">Ready to ink!</span>
+    <button id="toastClose" type="button" class="text-black/70 hover:text-black">✕</button>
+  </div>
+
+  <!-- MAIN STUDIO WORKSPACE -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- LEFT SIDEBAR: STORY DIRECTOR & HAND-DRAWING TOOLS -->
+    <aside class="w-full lg:w-[350px] xl:w-[380px] bg-[#1b1e2b] border-r-4 border-black p-4 flex flex-col gap-4 overflow-y-auto shrink-0">
+
+      <!-- 1. AI Comic Script & Story Generator -->
+      <section class="rounded-2xl bg-[#12141d] border-2 border-slate-700/80 p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-comic-title text-xl text-yellow-400 tracking-wide">1. AI COMIC STORY WRITER</h2>
+          <span class="text-[11px] font-semibold text-sky-400">Python Engine</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-400 mb-1">Comic Genre</label>
+            <select id="genreSelect" class="w-full rounded-xl bg-[#1d2130] border border-slate-600 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-yellow-400">
+              <option value="cyberpunk">Neon Cyberpunk</option>
+              <option value="superhero">Classic Superhero</option>
+              <option value="fantasy">Sword &amp; Sorcery</option>
+              <option value="sliceoflife">Cozy Cafe Slice-of-Life</option>
+              <option value="noir">Midnight Detective Noir</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-400 mb-1">Panel Layout</label>
+            <select id="panelCountSelect" class="w-full rounded-xl bg-[#1d2130] border border-slate-600 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-yellow-400">
+              <option value="4" selected>4-Panel Strip (2×2)</option>
+              <option value="6">6-Panel Issue Page</option>
+              <option value="3">3-Panel Classic Strip</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-400 mb-1">Story Idea or Hero Prompt</label>
+          <textarea
+            id="storyPromptInput"
+            rows="2"
+            placeholder="e.g. A rooftop courier discovers a glowing clockwork key during a thunderstorm..."
+            class="w-full rounded-xl bg-[#1d2130] border border-slate-600 p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-yellow-400 resize-none"
+          ></textarea>
+        </div>
+
+        <button
+          id="generateComicBtn"
+          type="button"
+          class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-black font-extrabold text-xs sm:text-sm border-2 border-black shadow-[3px_3px_0px_#000] active:translate-y-0.5 transition flex items-center justify-center gap-2"
+        >
+          <span>✨ Generate &amp; Hand-Ink Comic Story</span>
+        </button>
+      </section>
+
+      <!-- 2. Freehand Ink Pen Studio (Draw directly on selected panel) -->
+      <section class="rounded-2xl bg-[#12141d] border-2 border-slate-700/80 p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-comic-title text-xl text-sky-400 tracking-wide">2. HAND-INKING PEN TOOLS</h2>
+          <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 cursor-pointer">
+            <input id="followCursorHandToggle" type="checkbox" checked class="accent-yellow-400 rounded" />
+            <span>Hand Follows Pen</span>
+          </label>
+        </div>
+
+        <p class="text-[11px] text-slate-400 leading-relaxed">
+          Click &amp; drag directly inside any comic panel to sketch custom ink lines, cross-hatching, or signatures with the artist hand!
+        </p>
+
+        <!-- Ink Colors -->
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-300">Ink Color:</span>
+          <div class="flex items-center gap-1.5" id="inkColorSwatches">
+            <button type="button" data-color="#11131a" class="ink-swatch w-7 h-7 rounded-full bg-[#11131a] border-2 border-yellow-400 scale-110" title="India Ink Black"></button>
+            <button type="button" data-color="#ef4444" class="ink-swatch w-7 h-7 rounded-full bg-red-500 border-2 border-slate-600" title="Crimson Red"></button>
+            <button type="button" data-color="#2563eb" class="ink-swatch w-7 h-7 rounded-full bg-blue-600 border-2 border-slate-600" title="Cobalt Blue"></button>
+            <button type="button" data-color="#10b981" class="ink-swatch w-7 h-7 rounded-full bg-emerald-500 border-2 border-slate-600" title="Emerald Ink"></button>
+            <button type="button" data-color="#facc15" class="ink-swatch w-7 h-7 rounded-full bg-yellow-400 border-2 border-slate-600" title="Highlight Yellow"></button>
+            <button type="button" data-color="#ffffff" class="ink-swatch w-7 h-7 rounded-full bg-white border-2 border-slate-600" title="White Correction Ink"></button>
+          </div>
+        </div>
+
+        <!-- Nib Thickness -->
+        <div class="flex items-center gap-3">
+          <span class="text-xs font-semibold text-slate-300 shrink-0">Nib Size:</span>
+          <input id="nibSizeRange" type="range" min="1" max="14" value="3" class="flex-1 accent-yellow-400" />
+          <span id="nibSizeLabel" class="text-xs font-bold text-yellow-400 w-8 text-right">3px</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="clearPanelInkBtn" type="button" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-600">
+            Clear Panel Ink
+          </button>
+          <button id="undoPanelInkBtn" type="button" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-600">
+            Undo Stroke
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. Speech Bubbles, Captions & Comic SFX Editor -->
+      <section class="rounded-2xl bg-[#12141d] border-2 border-slate-700/80 p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-comic-title text-xl text-rose-400 tracking-wide">3. PANEL DIALOGUE &amp; SFX</h2>
+          <span id="selectedPanelTag" class="text-[11px] font-bold px-2 py-0.5 rounded bg-yellow-400 text-black">Panel #1</span>
+        </div>
+
+        <div class="space-y-2">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-400 mb-1">Narrator Caption Box</label>
+            <input
+              id="captionInput"
+              type="text"
+              placeholder="MEANWHILE, ON SECTOR 7 ROOFTOP..."
+              class="w-full rounded-xl bg-[#1d2130] border border-slate-600 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-yellow-400"
+            />
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-400 mb-1">Character Speech / Thought</label>
+            <input
+              id="dialogueInput"
+              type="text"
+              placeholder="Wait... that signal is coming from inside the vault!"
+              class="w-full rounded-xl bg-[#1d2130] border border-slate-600 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-yellow-400"
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 mb-1">Bubble Style</label>
+              <select id="bubbleStyleSelect" class="w-full rounded-xl bg-[#1d2130] border border-slate-600 px-2.5 py-1.5 text-xs text-white">
+                <option value="speech">Speech Bubble</option>
+                <option value="thought">Thought Cloud</option>
+                <option value="shout">Action Shout!</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 mb-1">Sound Effect (SFX)</label>
+              <select id="sfxSelect" class="w-full rounded-xl bg-[#1d2130] border border-slate-600 px-2.5 py-1.5 text-xs text-white">
+                <option value="">None</option>
+                <option value="KRAAK!">KRAAK!</option>
+                <option value="WHOOSH!">WHOOSH!</option>
+                <option value="ZAP!!">ZAP!!</option>
+                <option value="THOOM!">THOOM!</option>
+                <option value="CLICK!">CLICK!</option>
+                <option value="POW!!">POW!!</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            id="applyPanelTextBtn"
+            type="button"
+            class="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs border-2 border-black shadow-[2px_2px_0px_#000] transition"
+          >
+            Update Selected Panel
+          </button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- RIGHT WORKSPACE: COMIC BOOK PAGE DRAFTING BOARD -->
+    <section class="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto flex flex-col items-center">
+
+      <!-- Comic Page Sheet -->
+      <div
+        id="comicPageSheet"
+        class="w-full max-w-4xl bg-[#fdfbf7] text-[#11131a] border-4 border-black shadow-[10px_10px_0px_#000] p-4 sm:p-6 md:p-8 halftone-bg rounded-sm"
+      >
+        <!-- Comic Masthead Header -->
+        <div class="border-b-4 border-black pb-3 mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <div class="inline-block bg-black text-yellow-400 text-[11px] font-bold uppercase tracking-widest px-2.5 py-0.5 mb-1">
+              INKFORGE ORIGINAL GRAPHIC NOVEL
+            </div>
+            <input
+              id="comicTitleInput"
+              type="text"
+              value="CHRONICLES OF THE NEON COURIER"
+              aria-label="Comic Issue Title"
+              class="block w-full bg-transparent font-comic-title text-3xl sm:text-4xl md:text-5xl text-black tracking-wider focus:outline-none border-b-2 border-transparent focus:border-black"
+            />
+          </div>
+          <div class="text-right font-comic-hand text-sm sm:text-base font-bold text-slate-800">
+            <div>ART &amp; INK: <span class="underline">INKFORGE HAND STUDIO</span></div>
+            <div id="issueSubtitle" class="text-xs uppercase tracking-wider text-slate-600">ISSUE #1 • HAND-INKED EDITION</div>
+          </div>
+        </div>
+
+        <!-- Dynamic Comic Panels Grid -->
+        <div id="comicPanelsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+
+        <!-- Comic Page Footer -->
+        <div class="mt-5 pt-3 border-t-2 border-black flex items-center justify-between font-comic-hand text-sm font-bold text-slate-700">
+          <span>TIP: Click any panel to select it, drag speech bubbles, or draw directly with the ink pen!</span>
+          <span class="font-comic-title text-lg text-black tracking-wider">TO BE CONTINUED...</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /**
+     * InkForge Comic Studio — Hand-Art Comic Story Maker
+     * Architecture:
+     * 1. Animated Artist Hand Rig (`artistHandRig`):
+     *    - Automatically sweeps across each comic panel during AI comic generation,
+     *      simulating live ink sketching with realistic nib vibration and ink sparks.
+     *    - Also tracks pointer coordinates when the user draws freehand ink strokes on
+     *      any panel canvas!
+     * 2. Pyodide Python Comic Storyteller (`PYTHON_COMIC_ENGINE`):
+     *    - Synthesizes multi-panel comic scripts with genre-specific settings, poses,
+     *      props, captions, speech/thought bubbles, and comic sound effects (SFX).
+     * 3. Layered Comic Panel Architecture:
+     *    - Base Procedural Hand-Drawn Vector SVG Art (characters, cross-hatched skies,
+     *      speed lines, props, dramatic ink shadows).
+     *    - Interactive HTML5 `<canvas>` Ink Layer on top of each panel for user freehand
+     *      drawing with stroke undo history.
+     *    - Draggable Comic Speech/Thought Bubbles, Caption Boxes, and SFX Callouts.
+     * 4. One-Click High-Res PNG & Standalone HTML Export.
+     */
+
+    const state = {
+      pyodide: null,
+      pyReady: false,
+      selectedPanelIndex: 0,
+      inkColor: '#11131a',
+      nibSize: 3,
+      isAutoInking: false,
+      panels: []
+    };
+
+    const els = {
+      artistHandRig: document.getElementById('artistHandRig'),
+      pyDot: document.getElementById('pyDot'),
+      pyText: document.getElementById('pyText'),
+      replayHandBtn: document.getElementById('replayHandBtn'),
+      exportPngBtn: document.getElementById('exportPngBtn'),
+      exportHtmlBtn: document.getElementById('exportHtmlBtn'),
+      toastBox: document.getElementById('toastBox'),
+      toastMsg: document.getElementById('toastMsg'),
+      toastClose: document.getElementById('toastClose'),
+      genreSelect: document.getElementById('genreSelect'),
+      panelCountSelect: document.getElementById('panelCountSelect'),
+      storyPromptInput: document.getElementById('storyPromptInput'),
+      generateComicBtn: document.getElementById('generateComicBtn'),
+      followCursorHandToggle: document.getElementById('followCursorHandToggle'),
+      nibSizeRange: document.getElementById('nibSizeRange'),
+      nibSizeLabel: document.getElementById('nibSizeLabel'),
+      clearPanelInkBtn: document.getElementById('clearPanelInkBtn'),
+      undoPanelInkBtn: document.getElementById('undoPanelInkBtn'),
+      selectedPanelTag: document.getElementById('selectedPanelTag'),
+      captionInput: document.getElementById('captionInput'),
+      dialogueInput: document.getElementById('dialogueInput'),
+      bubbleStyleSelect: document.getElementById('bubbleStyleSelect'),
+      sfxSelect: document.getElementById('sfxSelect'),
+      applyPanelTextBtn: document.getElementById('applyPanelTextBtn'),
+      comicTitleInput: document.getElementById('comicTitleInput'),
+      issueSubtitle: document.getElementById('issueSubtitle'),
+      comicPanelsGrid: document.getElementById('comicPanelsGrid')
+    };
+
+    /* -------------------- Toast Helper -------------------- */
+    function showToast(msg, duration = 3200) {
+      els.toastMsg.textContent = msg;
+      els.toastBox.classList.remove('hidden');
+      if (showToast._t) clearTimeout(showToast._t);
+      if (duration > 0) {
+        showToast._t = setTimeout(() => els.toastBox.classList.add('hidden'), duration);
+      }
+    }
+    els.toastClose.addEventListener('click', () => els.toastBox.classList.add('hidden'));
+
+    /* -------------------- Animated Artist Hand Controller -------------------- */
+    // The nib tip inside #artistHandSvg sits at (18, 168) within a 190x190 box.
+    const NIB_OFFSET_X = 16;
+    const NIB_OFFSET_Y = 145;
+
+    function positionHandAtScreen(clientX, clientY, active = true) {
+      els.artistHandRig.style.left = `${clientX - NIB_OFFSET_X}px`;
+      els.artistHandRig.style.top = `${clientY - NIB_OFFSET_Y}px`;
+      els.artistHandRig.style.opacity = '1';
+      if (active) {
+        els.artistHandRig.classList.add('hand-inking');
+      } else {
+        els.artistHandRig.classList.remove('hand-inking');
+      }
+    }
+
+    function hideHand() {
+      els.artistHandRig.classList.remove('hand-inking');
+      els.artistHandRig.style.opacity = '0';
+    }
+
+    /**
+     * Sweeps the animated hand with pen across every panel on the comic page,
+     * revealing the hand-drawn ink artwork progressively!
+     */
+    async function animateHandInkingPage() {
+      if (state.isAutoInking) return;
+      state.isAutoInking = true;
+      const panelCards = Array.from(document.querySelectorAll('.comic-panel'));
+
+      // Initially dim SVG ink layers so the pen reveals them
+      panelCards.forEach((card) => {
+        const artLayer = card.querySelector('.panel-art-layer');
+        const bubbleLayer = card.querySelector('.panel-bubble-layer');
+        if (artLayer) {
+          artLayer.style.opacity = '0.12';
+          artLayer.style.transition = 'opacity 0.45s ease';
+        }
+        if (bubbleLayer) {
+          bubbleLayer.style.opacity = '0';
+          bubbleLayer.style.transition = 'opacity 0.35s ease';
+        }
+      });
+
+      for (let i = 0; i < panelCards.length; i++) {
+        const card = panelCards[i];
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        const rect = card.getBoundingClientRect();
+
+        // Zig-zag inking strokes across the panel
+        const waypoints = [
+          [rect.left + rect.width * 0.22, rect.top + rect.height * 0.28],
+          [rect.left + rect.width * 0.72, rect.top + rect.height * 0.34],
+          [rect.left + rect.width * 0.30, rect.top + rect.height * 0.56],
+          [rect.left + rect.width * 0.76, rect.top + rect.height * 0.65],
+          [rect.left + rect.width * 0.45, rect.top + rect.height * 0.80]
+        ];
+
+        for (let w = 0; w < waypoints.length; w++) {
+          const [wx, wy] = waypoints[w];
+          els.artistHandRig.style.transition = 'left 0.16s linear, top 0.16s linear, opacity 0.2s ease';
+          positionHandAtScreen(wx, wy, true);
+          await new Promise((r) => setTimeout(r, 145));
+        }
+
+        const artLayer = card.querySelector('.panel-art-layer');
+        const bubbleLayer = card.querySelector('.panel-bubble-layer');
+        if (artLayer) artLayer.style.opacity = '1';
+        if (bubbleLayer) bubbleLayer.style.opacity = '1';
+      }
+
+      els.artistHandRig.style.transition = 'opacity 0.35s ease';
+      hideHand();
+      state.isAutoInking = false;
+    }
+
+    /* -------------------- Procedural Hand-Drawn Comic SVG Generator -------------------- */
+    function renderHandDrawnSceneSVG(panel, index) {
+      const palettes = {
+        cyberpunk: { sky: '#0f172a', accent: '#38bdf8', pop: '#f43f5e', ground: '#1e293b', coat: '#2563eb' },
+        superhero: { sky: '#fef08a', accent: '#ef4444', pop: '#2563eb', ground: '#334155', coat: '#dc2626' },
+        fantasy: { sky: '#fde68a', accent: '#10b981', pop: '#8b5cf6', ground: '#3f6212', coat: '#059669' },
+        sliceoflife: { sky: '#ffedd5', accent: '#fb923c', pop: '#0ea5e9', ground: '#78350f', coat: '#ea580c' },
+        noir: { sky: '#e2e8f0', accent: '#64748b', pop: '#facc15', ground: '#0f172a', coat: '#1e293b' }
+      };
+      const pal = palettes[panel.genre] || palettes.cyberpunk;
+      const pose = panel.pose || 'hero_stand';
+
+      // Action speed-lines for dramatic panels
+      const speedLines = (index % 2 === 1 || pose === 'action_leap')
+        ? `<g stroke="#11131a" stroke-width="1.6" stroke-opacity="0.32">
+             <line x1="0" y1="0" x2="110" y2="85" />
+             <line x1="400" y1="0" x2="290" y2="85" />
+             <line x1="0" y1="260" x2="115" y2="180" />
+             <line x1="400" y1="260" x2="285" y2="180" />
+             <line x1="200" y1="0" x2="200" y2="62" />
+           </g>`
+        : '';
+
+      // Cross-hatching lines for hand-inked comic texture
+      const crossHatch = `
+        <g stroke="#11131a" stroke-width="1.2" stroke-opacity="0.22">
+          <path d="M18 195 L38 215 M26 195 L46 215 M34 195 L54 215" />
+          <path d="M345 190 L365 212 M353 190 L373 212 M361 190 L381 212" />
+        </g>`;
+
+      // Background skyline / mountains / cafe window
+      let bgArt = '';
+      if (panel.genre === 'fantasy') {
+        bgArt = `
+          <polygon points="20,205 105,82 190,205" fill="#cbd5e1" stroke="#11131a" stroke-width="3" />
+          <polygon points="105,82 135,126 108,118 88,130" fill="#ffffff" stroke="#11131a" stroke-width="2.2" />
+          <polygon points="210,205 305,70 395,205" fill="#94a3b8" stroke="#11131a" stroke-width="3" />
+          <circle cx="330" cy="48" r="22" fill="${pal.accent}" stroke="#11131a" stroke-width="3" />
+        `;
+      } else if (panel.genre === 'sliceoflife') {
+        bgArt = `
+          <rect x="28" y="34" width="145" height="110" rx="6" fill="#bae6fd" stroke="#11131a" stroke-width="3.5" />
+          <line x1="100" y1="34" x2="100" y2="144" stroke="#11131a" stroke-width="3" />
+          <line x1="28" y1="88" x2="173" y2="88" stroke="#11131a" stroke-width="3" />
+          <circle cx="325" cy="54" r="20" fill="#fde047" stroke="#11131a" stroke-width="3" />
+        `;
+      } else {
+        bgArt = `
+          <rect x="22" y="68" width="54" height="138" fill="#475569" stroke="#11131a" stroke-width="3" />
+          <rect x="86" y="42" width="66" height="164" fill="#334155" stroke="#11131a" stroke-width="3" />
+          <rect x="262" y="54" width="58" height="152" fill="#475569" stroke="#11131a" stroke-width="3" />
+          <rect x="330" y="78" width="52" height="128" fill="#334155" stroke="#11131a" stroke-width="3" />
+          <rect x="98" y="58" width="12" height="16" fill="${pal.pop}" stroke="#11131a" stroke-width="2" />
+          <rect x="122" y="58" width="12" height="16" fill="${pal.pop}" stroke="#11131a" stroke-width="2" />
+          <rect x="98" y="86" width="12" height="16" fill="${pal.accent}" stroke="#11131a" stroke-width="2" />
+          <circle cx="315" cy="42" r="20" fill="${pal.pop}" stroke="#11131a" stroke-width="3" />
+        `;
+      }
+
+      // Expressive Hand-Drawn Comic Character
+      const charX = pose === 'action_leap' ? 215 : 195;
+      const charY = pose === 'action_leap' ? 115 : 126;
+      const characterSvg = `
+        <g transform="translate(${charX}, ${charY})">
+          <!-- Flowing Scarf / Cape -->
+          <path d="M-16 8 C-58 -6 -84 12 -98 28 C-72 26 -46 24 -18 22 Z" fill="${pal.pop}" stroke="#11131a" stroke-width="3.2" stroke-linejoin="round" />
+          <!-- Torso / Jacket -->
+          <path d="M-24 12 L24 12 L32 82 L-32 82 Z" fill="${pal.coat}" stroke="#11131a" stroke-width="3.5" stroke-linejoin="round" />
+          <line x1="0" y1="14" x2="0" y2="82" stroke="#11131a" stroke-width="3" />
+          <!-- Dramatic Arms -->
+          <path d="M-24 16 L-54 44 L-38 56 L-18 32" fill="${pal.coat}" stroke="#11131a" stroke-width="3.2" stroke-linejoin="round" />
+          <path d="M24 16 L58 2 L66 16 L28 34" fill="${pal.coat}" stroke="#11131a" stroke-width="3.2" stroke-linejoin="round" />
+          <!-- Glowing Prop / Artifact in Hand -->
+          <circle cx="66" cy="6" r="11" fill="#facc15" stroke="#11131a" stroke-width="3" />
+          <circle cx="66" cy="6" r="4" fill="#ffffff" />
+          <!-- Head -->
+          <circle cx="0" cy="-18" r="23" fill="#fed7aa" stroke="#11131a" stroke-width="3.5" />
+          <!-- Spiky Comic Hair -->
+          <path d="M-24 -22 L-28 -42 L-10 -34 L0 -48 L12 -34 L28 -42 L24 -20 C14 -30 -14 -30 -24 -22 Z" fill="#11131a" stroke="#11131a" stroke-width="2.5" stroke-linejoin="round" />
+          <!-- Expressive Eyes & Visor/Brows -->
+          <line x1="-13" y1="-22" x2="-4" y2="-19" stroke="#11131a" stroke-width="3" stroke-linecap="round" />
+          <line x1="13" y1="-22" x2="4" y2="-19" stroke="#11131a" stroke-width="3" stroke-linecap="round" />
+          <circle cx="-8" cy="-15" r="2.6" fill="#11131a" />
+          <circle cx="8" cy="-15" r="2.6" fill="#11131a" />
+          <!-- Determined Comic Mouth -->
+          <path d="M-7 -5 Q0 -1 8 -6" stroke="#11131a" stroke-width="2.6" fill="none" stroke-linecap="round" />
+        </g>
+      `;
+
+      return `
+        <svg viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" class="w-full h-full block">
+          <rect width="400" height="260" fill="${pal.sky}" />
+          ${speedLines}
+          ${bgArt}
+          <!-- Ground Plane -->
+          <rect x="0" y="202" width="400" height="58" fill="${pal.ground}" stroke="#11131a" stroke-width="3.5" />
+          ${crossHatch}
+          ${characterSvg}
+        </svg>
+      `;
+    }
+
+    /* -------------------- Render Comic Panels & Interactive Canvas -------------------- */
+    function renderComicBoard() {
+      els.comicPanelsGrid.innerHTML = '';
+      const count = state.panels.length;
+      els.comicPanelsGrid.className = count === 3
+        ? 'grid grid-cols-1 md:grid-cols-3 gap-5'
+        : 'grid grid-cols-1 md:grid-cols-2 gap-5';
+
+      state.panels.forEach((panel, idx) => {
+        const card = document.createElement('div');
+        card.className = `comic-panel h-[270px] sm:h-[290px] rounded-sm select-none ${idx === state.selectedPanelIndex ? 'active-panel' : ''}`;
+        card.dataset.index = String(idx);
+
+        // 1. Hand-Drawn SVG Artwork Base
+        const artLayer = document.createElement('div');
+        artLayer.className = 'panel-art-layer absolute inset-0 pointer-events-none';
+        artLayer.innerHTML = renderHandDrawnSceneSVG(panel, idx);
+        card.appendChild(artLayer);
+
+        // 2. Interactive Freehand Ink Canvas Overlay
+        const canvas = document.createElement('canvas');
+        canvas.className = 'panel-ink-canvas absolute inset-0 w-full h-full cursor-crosshair z-10';
+        canvas.width = 480;
+        canvas.height = 320;
+        card.appendChild(canvas);
+
+        // Restore saved canvas ink strokes if present
+        if (panel.inkDataUrl) {
+          const img = new Image();
+          img.onload = () => {
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          };
+          img.src = panel.inkDataUrl;
+        }
+
+        // Freehand Drawing Events (Mouse + Touch) + Live Artist Hand Tracking
+        const ctx = canvas.getContext('2d');
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        let drawing = false;
+
+        const getCanvasCoords = (clientX, clientY) => {
+          const rect = canvas.getBoundingClientRect();
+          return {
+            x: ((clientX - rect.left) / rect.width) * canvas.width,
+            y: ((clientY - rect.top) / rect.height) * canvas.height
+          };
+        };
+
+        const startStroke = (clientX, clientY) => {
+          selectPanel(idx);
+          drawing = true;
+          // Save snapshot for Undo
+          panel.undoStack = panel.undoStack || [];
+          panel.undoStack.push(canvas.toDataURL());
+          if (panel.undoStack.length > 15) panel.undoStack.shift();
+
+          const pt = getCanvasCoords(clientX, clientY);
+          ctx.strokeStyle = state.inkColor;
+          ctx.lineWidth = state.nibSize;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+
+          if (els.followCursorHandToggle.checked) {
+            positionHandAtScreen(clientX, clientY, true);
+          }
+        };
+
+        const moveStroke = (clientX, clientY) => {
+          if (!drawing) return;
+          const pt = getCanvasCoords(clientX, clientY);
+          ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+
+          if (els.followCursorHandToggle.checked) {
+            positionHandAtScreen(clientX, clientY, true);
+          }
+        };
+
+        const endStroke = () => {
+          if (!drawing) return;
+          drawing = false;
+          panel.inkDataUrl = canvas.toDataURL();
+          hideHand();
+        };
+
+        canvas.addEventListener('mousedown', (e) => {
+          if (e.target !== canvas) return;
+          startStroke(e.clientX, e.clientY);
+        });
+        window.addEventListener('mousemove', (e) => {
+          if (drawing) moveStroke(e.clientX, e.clientY);
+        });
+        window.addEventListener('mouseup', () => {
+          if (drawing) endStroke();
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            const t = e.touches[0];
+            startStroke(t.clientX, t.clientY);
+          }
+        }, { passive: true });
+        canvas.addEventListener('touchmove', (e) => {
+          if (drawing && e.touches.length === 1) {
+            const t = e.touches[0];
+            moveStroke(t.clientX, t.clientY);
+          }
+        }, { passive: true });
+        canvas.addEventListener('touchend', endStroke);
+
+        // 3. Narrator Caption, Speech Bubble & Comic SFX Overlay Layer
+        const bubbleLayer = document.createElement('div');
+        bubbleLayer.className = 'panel-bubble-layer absolute inset-0 pointer-events-none p-2.5 flex flex-col justify-between z-20';
+
+        // Top Row: Caption Box + Panel Number Badge
+        const topRow = document.createElement('div');
+        topRow.className = 'flex items-start justify-between gap-2';
+
+        if (panel.caption) {
+          const cap = document.createElement('div');
+          cap.className = 'caption-box pointer-events-auto max-w-[78%]';
+          cap.textContent = panel.caption;
+          topRow.appendChild(cap);
+        } else {
+          topRow.appendChild(document.createElement('div'));
+        }
+
+        const numBadge = document.createElement('span');
+        numBadge.className = 'px-2 py-0.5 bg-black text-white font-comic-title text-sm border border-white/30 shrink-0';
+        numBadge.textContent = `#${idx + 1}`;
+        topRow.appendChild(numBadge);
+        bubbleLayer.appendChild(topRow);
+
+        // Sound Effect Burst (if present)
+        if (panel.sfx) {
+          const sfxEl = document.createElement('div');
+          sfxEl.className = 'self-end mr-2 font-comic-title text-3xl sm:text-4xl text-yellow-300 drop-shadow-[3px_3px_0px_#000] rotate-[-8deg] pointer-events-none';
+          sfxEl.style.webkitTextStroke = '2px #11131a';
+          sfxEl.textContent = panel.sfx;
+          bubbleLayer.appendChild(sfxEl);
+        }
+
+        // Draggable Speech / Thought Bubble
+        if (panel.dialogue) {
+          const bubble = document.createElement('div');
+          const styleClass = panel.bubbleStyle === 'thought'
+            ? 'thought-bubble'
+            : panel.bubbleStyle === 'shout'
+            ? 'shout-bubble'
+            : '';
+          bubble.className = `speech-bubble pointer-events-auto self-start mb-1 ${styleClass}`;
+          bubble.textContent = panel.dialogue;
+
+          // Make speech bubble draggable inside panel
+          let dragBubble = false;
+          let offsetX = 0;
+          let offsetY = 0;
+          bubble.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            selectPanel(idx);
+            dragBubble = true;
+            const bRect = bubble.getBoundingClientRect();
+            offsetX = e.clientX - bRect.left;
+            offsetY = e.clientY - bRect.top;
+            bubble.style.position = 'absolute';
+          });
+          window.addEventListener('mousemove', (e) => {
+            if (!dragBubble) return;
+            const pRect = card.getBoundingClientRect();
+            const nx = Math.max(6, Math.min(pRect.width - bubble.offsetWidth - 6, e.clientX - pRect.left - offsetX));
+            const ny = Math.max(6, Math.min(pRect.height - bubble.offsetHeight - 6, e.clientY - pRect.top - offsetY));
+            bubble.style.left = `${nx}px`;
+            bubble.style.top = `${ny}px`;
+          });
+          window.addEventListener('mouseup', () => {
+            dragBubble = false;
+          });
+
+          bubbleLayer.appendChild(bubble);
+        }
+
+        card.appendChild(bubbleLayer);
+        card.addEventListener('click', () => selectPanel(idx));
+        els.comicPanelsGrid.appendChild(card);
+      });
+
+      syncSidebarWithSelectedPanel();
+    }
+
+    function selectPanel(idx) {
+      state.selectedPanelIndex = idx;
+      document.querySelectorAll('.comic-panel').forEach((el, i) => {
+        el.classList.toggle('active-panel', i === idx);
+      });
+      syncSidebarWithSelectedPanel();
+    }
+
+    function syncSidebarWithSelectedPanel() {
+      const p = state.panels[state.selectedPanelIndex];
+      if (!p) return;
+      els.selectedPanelTag.textContent = `Panel #${state.selectedPanelIndex + 1}`;
+      els.captionInput.value = p.caption || '';
+      els.dialogueInput.value = p.dialogue || '';
+      els.bubbleStyleSelect.value = p.bubbleStyle || 'speech';
+      els.sfxSelect.value = p.sfx || '';
+    }
+
+    /* -------------------- Pyodide Python Comic Story Engine -------------------- */
+    const PYTHON_COMIC_ENGINE = `
+import random
+import re
+
+GENRE_ARCS = {
+    "cyberpunk": {
+        "title_prefix": "NEON SKYLINE:",
+        "captions": [
+            "SECTOR 9 ROOFTOPS • 02:14 AM",
+            "THE ENCRYPTED DRIVE PULSES",
+            "DRONE PATROL LOCKS ON!",
+            "ONE LEAP ACROSS THE ABYSS",
+            "THE MAINFRAME AWAKENS",
+            "DAWN OVER NEW ARCADIA"
+        ],
+        "dialogues": [
+            "If this quantum key falls into Syndicate hands, the whole grid goes dark.",
+            "Signal trace confirmed! Someone else is already inside the relay tower!",
+            "Hold tight—we're jumping across the mag-rail before the gates seal!",
+            "Override complete! Now let's see what secrets they tried to bury.",
+            "Every billboard in the city just broadcast their encrypted ledger!",
+            "The city is awake now. Our real mission begins tonight."
+        ],
+        "sfx": ["ZAP!!", "WHOOSH!", "KRAAK!", "THOOM!", "CLICK!", "POW!!"]
+    },
+    "superhero": {
+        "title_prefix": "GUARDIAN OF SOLARIS:",
+        "captions": [
+            "HIGH ABOVE METRO BAY",
+            "SEISMIC TREMORS DETECTED",
+            "NO TIME TO HESITATE!",
+            "FULL SOLAR OVERDRIVE!",
+            "THE CITADEL STANDS FIRM",
+            "A NEW HERO RISES"
+        ],
+        "dialogues": [
+            "The magnetic bridge is collapsing—I have to reroute the core energy!",
+            "That shockwave came from the old observatory. Hang on down there!",
+            "Even if my suit is at twelve percent, I won't back down now!",
+            "Solar flare—FULL OUTPUT! Let's push this meteor back into orbit!",
+            "Everyone on the lower deck is safe. Crisis averted!",
+            "Whenever the sky darkens, look up—we'll always answer the call."
+        ],
+        "sfx": ["THOOM!", "POW!!", "WHOOSH!", "KRAAK!", "ZAP!!", ""]
+    },
+    "fantasy": {
+        "title_prefix": "BLADE OF ELDERWOOD:",
+        "captions": [
+            "THE WHISPERING PEAKS",
+            "ANCIENT RUNES IGNITE",
+            "GUARDIAN OF THE VAULT",
+            "A STRIKE OF STARLIGHT",
+            "THE SEAL IS BROKEN",
+            "BEYOND THE MIST"
+        ],
+        "dialogues": [
+            "Three centuries of dust, yet the Sun-Compass still points toward the peak.",
+            "Listen! The stone pillars are humming with old astral magic!",
+            "Draw your blade—the clockwork sentinel has awakened!",
+            "By the oath of the First Guild, shatter the shadow barrier!",
+            "The lost star-map is ours. The kingdom can finally heal.",
+            "Pack the provisions—our voyage across the Azure Sea starts at sunrise."
+        ],
+        "sfx": ["KRAAK!", "WHOOSH!", "THOOM!", "ZAP!!", "CLICK!", ""]
+    },
+    "sliceoflife": {
+        "title_prefix": "CORNER CAFE NOTES:",
+        "captions": [
+            "RAINY SUNDAY MORNING",
+            "THE SECRET ESPRESSO RECIPE",
+            "AN UNEXPECTED GUEST",
+            "SKETCHBOOK INSPIRATION",
+            "WARM CROISSANTS & IDEAS",
+            "GOLDEN HOUR WALK HOME"
+        ],
+        "dialogues": [
+            "Nothing beats sketching comic panels while rain taps against the cafe window.",
+            "Wait—did I accidentally add cinnamon instead of cocoa to the special roast?!",
+            "Excuse me, is this seat taken? I love the character designs in your notebook!",
+            "What if we team up—you write the dialogue and I'll ink every single page?",
+            "Best collaboration idea ever. Let's celebrate with another round of lattes!",
+            "Issue One is officially inked. Tomorrow we print our very first copies!"
+        ],
+        "sfx": ["CLICK!", "WHOOSH!", "", "POW!!", "", ""]
+    },
+    "noir": {
+        "title_prefix": "MIDNIGHT CASEBOOK:",
+        "captions": [
+            "PIER 14 • FOG ROLLS IN",
+            "A CLUE IN THE SHADOWS",
+            "FOOTSTEPS ON THE STAIRS",
+            "THE SAFE CLICKS OPEN",
+            "TRUTH IN BLACK & WHITE",
+            "CASE CLOSED AT DAWN"
+        ],
+        "dialogues": [
+            "Three witnesses, zero alibis, and a brass key left on my desk at midnight.",
+            "Look at the postmark on this envelope—this goes all the way to City Hall.",
+            "Freeze right there! Drop the briefcase and step into the streetlight!",
+            "Just as I suspected—the missing microfilm was hidden inside the clock!",
+            "Print the morning edition. The whole city deserves to read the truth.",
+            "Another long night in the rain, but justice finally caught up."
+        ],
+        "sfx": ["CLICK!", "THOOM!", "KRAAK!", "WHOOSH!", "", ""]
+    }
+}
+
+def build_comic_story(prompt: str, genre: str, count: int) -> dict:
+    arc = GENRE_ARCS.get(genre, GENRE_ARCS["cyberpunk"])
+    clean_prompt = re.sub(r'[^a-zA-Z0-9\\s-]', '', prompt).strip()
+    if clean_prompt:
+        words = [w.upper() for w in clean_prompt.split()[:4]]
+        title = f"{arc['title_prefix']} {' '.join(words)}"
+    else:
+        title = f"{arc['title_prefix']} THE LOST SIGNAL"
+
+    poses = ["hero_stand", "action_leap", "hero_stand", "action_leap", "hero_stand", "action_leap"]
+    styles = ["speech", "thought", "shout", "speech", "speech", "thought"]
+
+    panels = []
+    for i in range(count):
+        cap = arc["captions"][i % len(arc["captions"])]
+        dlg = arc["dialogues"][i % len(arc["dialogues"])]
+        if i == 0 and clean_prompt:
+            dlg = f"{dlg} ({clean_prompt[:58]})"
+        panels.append({
+            "genre": genre,
+            "pose": poses[i % len(poses)],
+            "caption": cap,
+            "dialogue": dlg,
+            "bubbleStyle": styles[i % len(styles)],
+            "sfx": arc["sfx"][i % len(arc["sfx"])],
+            "inkDataUrl": ""
+        })
+
+    return {
+        "title": title,
+        "panels": panels
+    }
+`;
+
+    async function initPythonComicEngine() {
+      try {
+        state.pyodide = await loadPyodide();
+        await state.pyodide.runPythonAsync(PYTHON_COMIC_ENGINE);
+        state.pyReady = true;
+        els.pyDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+        els.pyText.textContent = 'Python Storyteller Ready';
+
+        // Generate starter 4-panel comic & run initial hand-inking animation
+        await generateNewComic(true);
+      } catch (err) {
+        console.error('Pyodide failed:', err);
+        els.pyDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+        els.pyText.textContent = 'Offline Fallback Mode';
+      }
+    }
+
+    async function generateNewComic(isInitial = false) {
+      const prompt = els.storyPromptInput.value.trim();
+      const genre = els.genreSelect.value;
+      const count = Number(els.panelCountSelect.value || 4);
+
+      if (state.pyReady) {
+        state.pyodide.globals.set('py_prompt', prompt);
+        state.pyodide.globals.set('py_genre', genre);
+        state.pyodide.globals.set('py_count', count);
+        const proxy = await state.pyodide.runPythonAsync(
+          'build_comic_story(py_prompt, py_genre, py_count)'
+        );
+        const data = proxy.toJs({ dict_converter: Object.fromEntries });
+        proxy.destroy();
+
+        els.comicTitleInput.value = data.title;
+        state.panels = data.panels.map((p) => (p instanceof Map ? Object.fromEntries(p) : p));
+      } else {
+        // Fallback if CDN unavailable
+        els.comicTitleInput.value = 'CHRONICLES OF THE NEON COURIER';
+        state.panels = Array.from({ length: count }, (_, i) => ({
+          genre,
+          pose: i % 2 === 0 ? 'hero_stand' : 'action_leap',
+          caption: `SCENE #${i + 1}`,
+          dialogue: prompt || 'Let us ink an unforgettable comic adventure!',
+          bubbleStyle: i === 2 ? 'shout' : 'speech',
+          sfx: i === 1 ? 'WHOOSH!' : '',
+          inkDataUrl: ''
+        }));
+      }
+
+      state.selectedPanelIndex = 0;
+      els.issueSubtitle.textContent = `${genre.toUpperCase()} EDITION • ${count} PANELS`;
+      renderComicBoard();
+
+      if (!isInitial) {
+        showToast('Artist hand is inking your new comic story!', 2800);
+      }
+      await animateHandInkingPage();
+    }
+
+    /* -------------------- Export Comic Strip as PNG & Standalone HTML -------------------- */
+    async function exportComicAsPNG() {
+      const cols = state.panels.length === 3 ? 3 : 2;
+      const rows = Math.ceil(state.panels.length / cols);
+      const panelW = 520;
+      const panelH = 340;
+      const pad = 32;
+      const headerH = 96;
+
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = pad * 2 + cols * panelW + (cols - 1) * 24;
+      outCanvas.height = pad * 2 + headerH + rows * panelH + (rows - 1) * 24;
+      const ctx = outCanvas.getContext('2d');
+
+      // Comic Cream Paper Background
+      ctx.fillStyle = '#fdfbf7';
+      ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+      ctx.strokeStyle = '#11131a';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, outCanvas.width - 8, outCanvas.height - 8);
+
+      // Issue Masthead Title
+      ctx.fillStyle = '#11131a';
+      ctx.font = 'bold 42px Bangers, Impact, sans-serif';
+      ctx.fillText(els.comicTitleInput.value.toUpperCase(), pad, pad + 44);
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = '#475569';
+      ctx.fillText('INKFORGE COMIC STUDIO • HAND-INKED EDITION', pad, pad + 72);
+
+      const panelEls = document.querySelectorAll('.comic-panel');
+
+      for (let i = 0; i < state.panels.length; i++) {
+        const p = state.panels[i];
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = pad + col * (panelW + 24);
+        const y = pad + headerH + row * (panelH + 24);
+
+        // Render SVG Artwork layer to Image
+        const svgEl = panelEls[i]?.querySelector('svg');
+        if (svgEl) {
+          const svgXml = new XMLSerializer().serializeToString(svgEl);
+          const svgBlob = new Blob([svgXml], { type: 'image/svg+xml;charset=utf-8' });
+          const url = URL.createObjectURL(svgBlob);
+          await new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+              ctx.drawImage(img, x, y, panelW, panelH);
+              URL.revokeObjectURL(url);
+              resolve();
+            };
+            img.onerror = () => resolve();
+            img.src = url;
+          });
+        }
+
+        // Composite User Freehand Ink Canvas
+        const inkCanvas = panelEls[i]?.querySelector('.panel-ink-canvas');
+        if (inkCanvas) {
+          ctx.drawImage(inkCanvas, x, y, panelW, panelH);
+        }
+
+        // Draw Caption Box
+        if (p.caption) {
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 12, y + 12, Math.min(panelW - 70, p.caption.length * 9.5 + 24), 30);
+          ctx.strokeStyle = '#11131a';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(x + 12, y + 12, Math.min(panelW - 70, p.caption.length * 9.5 + 24), 30);
+          ctx.fillStyle = '#11131a';
+          ctx.font = 'bold 15px sans-serif';
+          ctx.fillText(p.caption.toUpperCase(), x + 22, y + 32);
+        }
+
+        // Draw Speech Bubble
+        if (p.dialogue) {
+          const bx = x + 16;
+          const by = y + panelH - 76;
+          const bw = panelW - 36;
+          const bh = 58;
+          ctx.fillStyle = p.bubbleStyle === 'shout' ? '#fef08a' : '#ffffff';
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeStyle = '#11131a';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(bx, by, bw, bh);
+          ctx.fillStyle = '#11131a';
+          ctx.font = 'bold 16px sans-serif';
+          ctx.fillText(p.dialogue.slice(0, 62), bx + 14, by + 34);
+        }
+
+        // Crisp Black Comic Panel Border
+        ctx.strokeStyle = '#11131a';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(x, y, panelW, panelH);
+      }
+
+      outCanvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'inkforge-comic-issue.png';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('Exported high-resolution comic strip PNG!', 3000);
+      }, 'image/png');
+    }
+
+    function exportComicAsHtml() {
+      const sheetClone = document.getElementById('comicPageSheet').cloneNode(true);
+      const titleInput = sheetClone.querySelector('#comicTitleInput');
+      if (titleInput) {
+        const h1 = document.createElement('h1');
+        h1.className = 'font-comic-title text-4xl sm:text-5xl text-black';
+        h1.textContent = els.comicTitleInput.value;
+        titleInput.replaceWith(h1);
+      }
+
+      // Bake user ink canvases as static images inside HTML export
+      const liveCanvases = document.querySelectorAll('.panel-ink-canvas');
+      const clonedCanvases = sheetClone.querySelectorAll('.panel-ink-canvas');
+      liveCanvases.forEach((c, idx) => {
+        const img = document.createElement('img');
+        img.src = c.toDataURL('image/png');
+        img.className = 'absolute inset-0 w-full h-full pointer-events-none z-10';
+        clonedCanvases[idx]?.replaceWith(img);
+      });
+
+      const docHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${els.comicTitleInput.value}</title>
+  <script src="https://cdn.tailwindcss.com"><\/script>
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Patrick+Hand&display=swap" rel="stylesheet" />
+  <style>
+    body { background: #161822; padding: 24px; display: flex; justify-content: center; }
+    .font-comic-title { font-family: 'Bangers', cursive; letter-spacing: 0.06em; }
+    .font-comic-hand { font-family: 'Patrick Hand', cursive; }
+    .comic-panel { position: relative; background: #fff; border: 4px solid #11131a; box-shadow: 6px 6px 0 #11131a; overflow: hidden; }
+    .speech-bubble { background: #fff; color: #11131a; border: 3px solid #11131a; border-radius: 20px; padding: 8px 13px; font-family: 'Patrick Hand', cursive; font-size: 16px; font-weight: 700; box-shadow: 3px 3px 0 #11131a; max-width: 84%; }
+    .thought-bubble { border-radius: 999px; border-style: dashed; }
+    .shout-bubble { background: #fef08a; border-radius: 6px; text-transform: uppercase; }
+    .caption-box { background: #facc15; color: #11131a; border: 3px solid #11131a; padding: 5px 10px; font-family: 'Patrick Hand', cursive; font-size: 14px; font-weight: 700; text-transform: uppercase; box-shadow: 3px 3px 0 #11131a; }
+  </style>
+</head>
+<body>
+  ${sheetClone.outerHTML}
+</body>
+</html>`;
+
+      const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'inkforge-comic-issue.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('Downloaded standalone Comic HTML issue!', 3000);
+    }
+
+    /* -------------------- Event Wiring -------------------- */
+    els.generateComicBtn.addEventListener('click', () => generateNewComic(false));
+    els.replayHandBtn.addEventListener('click', () => animateHandInkingPage());
+    els.exportPngBtn.addEventListener('click', exportComicAsPNG);
+    els.exportHtmlBtn.addEventListener('click', exportComicAsHtml);
+
+    // Ink Color Swatches
+    document.querySelectorAll('.ink-swatch').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.ink-swatch').forEach((b) => {
+          b.classList.remove('border-yellow-400', 'scale-110');
+          b.classList.add('border-slate-600');
+        });
+        btn.classList.remove('border-slate-600');
+        btn.classList.add('border-yellow-400', 'scale-110');
+        state.inkColor = btn.dataset.color;
+      });
+    });
+
+    // Nib Thickness Slider
+    els.nibSizeRange.addEventListener('input', () => {
+      state.nibSize = Number(els.nibSizeRange.value);
+      els.nibSizeLabel.textContent = `${state.nibSize}px`;
+    });
+
+    // Clear & Undo Ink on Selected Panel
+    els.clearPanelInkBtn.addEventListener('click', () => {
+      const panel = state.panels[state.selectedPanelIndex];
+      const canvas = document.querySelectorAll('.panel-ink-canvas')[state.selectedPanelIndex];
+      if (panel && canvas) {
+        panel.undoStack = panel.undoStack || [];
+        panel.undoStack.push(canvas.toDataURL());
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        panel.inkDataUrl = '';
+        showToast(`Cleared custom ink on Panel #${state.selectedPanelIndex + 1}`, 2000);
+      }
+    });
+
+    els.undoPanelInkBtn.addEventListener('click', () => {
+      const panel = state.panels[state.selectedPanelIndex];
+      const canvas = document.querySelectorAll('.panel-ink-canvas')[state.selectedPanelIndex];
+      if (panel && canvas && panel.undoStack && panel.undoStack.length > 0) {
+        const prevUrl = panel.undoStack.pop();
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          panel.inkDataUrl = canvas.toDataURL();
+        };
+        img.src = prevUrl;
+      }
+    });
+
+    // Apply Edited Caption, Speech Bubble & SFX to Selected Panel
+    els.applyPanelTextBtn.addEventListener('click', () => {
+      const panel = state.panels[state.selectedPanelIndex];
+      if (!panel) return;
+      panel.caption = els.captionInput.value.trim();
+      panel.dialogue = els.dialogueInput.value.trim();
+      panel.bubbleStyle = els.bubbleStyleSelect.value;
+      panel.sfx = els.sfxSelect.value;
+      renderComicBoard();
+      showToast(`Updated Panel #${state.selectedPanelIndex + 1}`, 2000);
+    });
+
+    // Boot Comic Studio
+    initPythonComicEngine();
+  </script>
+</body>
+</html>
